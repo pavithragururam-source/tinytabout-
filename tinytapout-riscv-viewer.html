@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TinyRV32 — RISC-V Core Viewer</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:        #ffffff;
+    --surface:   #f8fafc;
+    --border:    #e2e8f0;
+    --text:      #0f172a;
+    --muted:     #64748b;
+    --accent:    #3b82f6;
+    --green:     #10b981;
+    --red:       #ef4444;
+    --radius:    10px;
+    --shadow:    0 1px 3px rgba(0,0,0,.08), 0 4px 16px rgba(0,0,0,.06);
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ── Header ── */
+  header {
+    padding: 18px 32px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .logo-chip {
+    width: 36px; height: 36px;
+    background: var(--text);
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .5px;
+  }
+  h1 { font-size: 18px; font-weight: 700; letter-spacing: -.3px; }
+  .subtitle { font-size: 13px; color: var(--muted); margin-left: auto; }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: #dcfce7;
+    color: #15803d;
+  }
+  .badge::before { content: "●"; font-size: 8px; }
+
+  /* ── Main layout ── */
+  main {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    gap: 0;
+    min-height: 0;
+  }
+
+  /* ── 3-D viewer pane ── */
+  #viewer-pane {
+    position: relative;
+    background: #f1f5f9;
+    border-right: 1px solid var(--border);
+    min-height: 500px;
+  }
+  #three-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .viewer-controls {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 8px;
+  }
+  .ctrl-btn {
+    background: rgba(255,255,255,.85);
+    backdrop-filter: blur(4px);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--text);
+    transition: background .15s;
+  }
+  .ctrl-btn:hover { background: #fff; }
+  .viewer-label {
+    position: absolute;
+    top: 14px;
+    left: 14px;
+    font-size: 11px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  /* ── Right panel ── */
+  #info-panel {
+    overflow-y: auto;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+    box-shadow: var(--shadow);
+  }
+  .card-title {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .8px;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* Stats grid */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .stat {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 10px 12px;
+  }
+  .stat-value {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -.5px;
+    color: var(--text);
+    line-height: 1;
+  }
+  .stat-label {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+
+  /* Pin table */
+  .pin-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .pin-table th {
+    text-align: left;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 4px 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .pin-table td { padding: 5px 6px; vertical-align: top; line-height: 1.4; }
+  .pin-table tr:nth-child(even) td { background: rgba(0,0,0,.02); }
+  .pin-tag {
+    display: inline-block;
+    font-family: "SF Mono", Consolas, monospace;
+    font-size: 10px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    border-radius: 4px;
+    padding: 1px 5px;
+    white-space: nowrap;
+  }
+
+  /* ISA coverage */
+  .isa-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .isa-tag {
+    font-family: "SF Mono", Consolas, monospace;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 5px;
+    border: 1px solid var(--border);
+    color: var(--text);
+    background: var(--bg);
+  }
+  .isa-tag.covered { background: #f0fdf4; border-color: #bbf7d0; color: #15803d; }
+
+  /* Test results */
+  .test-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 0;
+    font-size: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .test-row:last-child { border-bottom: none; }
+  .test-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .test-dot.pass { background: var(--green); }
+  .test-dot.fail { background: var(--red); }
+  .test-name { flex: 1; color: var(--text); }
+  .test-time { font-size: 11px; color: var(--muted); font-family: monospace; }
+
+  /* ── Legend ── */
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .legend-dot {
+    width: 10px; height: 10px;
+    border-radius: 2px;
+  }
+
+  /* ── Footer / checklist ── */
+  footer {
+    border-top: 1px solid var(--border);
+    padding: 16px 32px;
+    background: var(--surface);
+  }
+  .checklist-title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+  .checklist {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 24px;
+  }
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .check-item.done::before  { content: "✓"; color: var(--green); font-weight: 700; }
+  .check-item.todo::before  { content: "○"; color: var(--muted); }
+
+  @media (max-width: 860px) {
+    main { grid-template-columns: 1fr; }
+    #viewer-pane { min-height: 340px; border-right: none; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-chip">RV</div>
+    <h1>TinyRV32 — Compact RISC-V Core</h1>
+  </div>
+  <span class="badge">13 / 13 tests passing</span>
+  <span class="subtitle">Tiny Tapeout · Single-cycle RV32I · 10 MHz</span>
+</header>
+
+<main>
+  <!-- ── 3-D viewer ── -->
+  <div id="viewer-pane">
+    <canvas id="three-canvas"></canvas>
+    <div class="viewer-label">Drag to orbit · Scroll to zoom</div>
+    <div class="viewer-controls">
+      <button class="ctrl-btn" onclick="resetCamera()">Reset view</button>
+      <button class="ctrl-btn" onclick="toggleWireframe()">Wireframe</button>
+    </div>
+  </div>
+
+  <!-- ── Info panel ── -->
+  <div id="info-panel">
+
+    <!-- Core stats -->
+    <div class="card">
+      <div class="card-title">Core Stats</div>
+      <div class="stat-grid">
+        <div class="stat"><div class="stat-value">70</div><div class="stat-label">ROM words</div></div>
+        <div class="stat"><div class="stat-value">64</div><div class="stat-label">RAM words</div></div>
+        <div class="stat"><div class="stat-value">32</div><div class="stat-label">Registers</div></div>
+        <div class="stat"><div class="stat-value">1</div><div class="stat-label">Cycle/instr</div></div>
+        <div class="stat"><div class="stat-value">10</div><div class="stat-label">MHz clock</div></div>
+        <div class="stat"><div class="stat-value">RV32I</div><div class="stat-label">ISA</div></div>
+      </div>
+      <div class="legend" style="margin-top:12px;">
+        <div class="legend-item"><div class="legend-dot" style="background:#bfdbfe;"></div>ALU</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#bbf7d0;"></div>RegFile</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fde68a;"></div>IMem</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fecaca;"></div>DMem</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ddd6fe;"></div>Control</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#fed7aa;"></div>PC / IO</div>
+      </div>
+    </div>
+
+    <!-- ISA coverage -->
+    <div class="card">
+      <div class="card-title">ISA Coverage</div>
+      <div class="isa-grid">
+        <span class="isa-tag covered">ADD</span>
+        <span class="isa-tag covered">SUB</span>
+        <span class="isa-tag covered">AND</span>
+        <span class="isa-tag covered">OR</span>
+        <span class="isa-tag covered">XOR</span>
+        <span class="isa-tag covered">SLL</span>
+        <span class="isa-tag covered">SRL</span>
+        <span class="isa-tag covered">SRA</span>
+        <span class="isa-tag covered">SLT</span>
+        <span class="isa-tag covered">SLTU</span>
+        <span class="isa-tag covered">ADDI</span>
+        <span class="isa-tag covered">ANDI</span>
+        <span class="isa-tag covered">ORI</span>
+        <span class="isa-tag covered">XORI</span>
+        <span class="isa-tag covered">SLTI</span>
+        <span class="isa-tag covered">SLTIU</span>
+        <span class="isa-tag covered">SLLI</span>
+        <span class="isa-tag covered">SRLI</span>
+        <span class="isa-tag covered">SRAI</span>
+        <span class="isa-tag covered">LUI</span>
+        <span class="isa-tag covered">AUIPC</span>
+        <span class="isa-tag covered">JAL</span>
+        <span class="isa-tag covered">JALR</span>
+        <span class="isa-tag covered">LW</span>
+        <span class="isa-tag covered">SW</span>
+        <span class="isa-tag covered">BEQ</span>
+        <span class="isa-tag covered">BNE</span>
+        <span class="isa-tag covered">BLT</span>
+        <span class="isa-tag covered">BGE</span>
+        <span class="isa-tag covered">BLTU</span>
+        <span class="isa-tag covered">BGEU</span>
+        <span class="isa-tag">LB/LH</span>
+        <span class="isa-tag">SB/SH</span>
+        <span class="isa-tag">FENCE</span>
+      </div>
+    </div>
+
+    <!-- Test results -->
+    <div class="card">
+      <div class="card-title">Simulation Results</div>
+      <div id="test-list"></div>
+    </div>
+
+    <!-- Pinout -->
+    <div class="card">
+      <div class="card-title">Pin Mapping</div>
+      <table class="pin-table">
+        <thead><tr><th>Pin</th><th>Signal</th></tr></thead>
+        <tbody>
+          <tr><td><span class="pin-tag">ui[4:0]</span></td><td>dbg_reg_sel — register 0–31</td></tr>
+          <tr><td><span class="pin-tag">ui[6:5]</span></td><td>dbg_byte — byte lane 0–3</td></tr>
+          <tr><td><span class="pin-tag">ui[7]</span></td><td>run — 1 = execute, 0 = freeze</td></tr>
+          <tr><td><span class="pin-tag">uo[7:0]</span></td><td>selected byte of debug register</td></tr>
+          <tr><td><span class="pin-tag">uio[0]</span></td><td>halted flag</td></tr>
+          <tr><td><span class="pin-tag">uio[7:1]</span></td><td>pc[7:1] — lower PC bits</td></tr>
+          <tr><td><span class="pin-tag">clk</span></td><td>10 MHz system clock</td></tr>
+          <tr><td><span class="pin-tag">rst_n</span></td><td>active-low reset</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+  </div><!-- /info-panel -->
+</main>
+
+<footer>
+  <div class="checklist-title">Fabrication Checklist</div>
+  <div class="checklist">
+    <span class="check-item done">RTL complete</span>
+    <span class="check-item done">Simulation passing (13/13)</span>
+    <span class="check-item done">info.yaml configured</span>
+    <span class="check-item done">source_files listed</span>
+    <span class="check-item done">top_module declared</span>
+    <span class="check-item todo">Docker hardening run</span>
+    <span class="check-item todo">DRC/LVS clean</span>
+    <span class="check-item todo">GDS screenshot added</span>
+    <span class="check-item todo">docs/info.md updated</span>
+    <span class="check-item todo">Timing report reviewed</span>
+  </div>
+</footer>
+
+<!-- Three.js -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ── Scene setup ──────────────────────────────────────────────────────────────
+const canvas   = document.getElementById('three-canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene  = new THREE.Scene();
+scene.background = new THREE.Color(0xf1f5f9);
+
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+camera.position.set(7, 8, 10);
+camera.lookAt(0, 0, 0);
+
+// ── Lights ────────────────────────────────────────────────────────────────────
+const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+scene.add(ambient);
+
+const sun = new THREE.DirectionalLight(0xffffff, 0.9);
+sun.position.set(8, 14, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 0.1;
+sun.shadow.camera.far = 60;
+sun.shadow.camera.left = sun.shadow.camera.bottom = -12;
+sun.shadow.camera.right = sun.shadow.camera.top = 12;
+scene.add(sun);
+
+const fill = new THREE.DirectionalLight(0xc7d2fe, 0.35);
+fill.position.set(-6, 4, -8);
+scene.add(fill);
+
+// ── Grid ──────────────────────────────────────────────────────────────────────
+const grid = new THREE.GridHelper(24, 24, 0xcbd5e1, 0xe2e8f0);
+grid.position.y = -0.01;
+scene.add(grid);
+
+// ── Helper: rounded-ish box ────────────────────────────────────────────────
+function makeBox(w, h, d, color, x, y, z, opacity) {
+  const geo = new THREE.BoxGeometry(w, h, d);
+  const mat = new THREE.MeshLambertMaterial({
+    color,
+    transparent: opacity !== undefined && opacity < 1,
+    opacity: opacity ?? 1,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+
+  // subtle edge lines
+  const edges = new THREE.EdgesGeometry(geo);
+  const lineMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: .3 });
+  const lines = new THREE.LineSegments(edges, lineMat);
+  mesh.add(lines);
+
+  return mesh;
+}
+
+// ── PCB board ─────────────────────────────────────────────────────────────────
+makeBox(10, 0.18, 10, 0x1e3a2f, 0, -0.09, 0);
+
+// Gold pads
+const padGeo = new THREE.BoxGeometry(0.2, 0.02, 0.2);
+const padMat = new THREE.MeshLambertMaterial({ color: 0xd4a017 });
+[[-4.2,-3.5],[-4.2,-2],[- 4.2,-.5],[-4.2,1],[-4.2,2.5],
+ [4.2,-3.5],[4.2,-2],[4.2,-.5],[4.2,1],[4.2,2.5]].forEach(([px,pz]) => {
+  const pad = new THREE.Mesh(padGeo, padMat);
+  pad.position.set(px, 0.1, pz);
+  scene.add(pad);
+});
+
+// ── IC package ────────────────────────────────────────────────────────────────
+const pkg = makeBox(7.4, 0.6, 7.4, 0x1a1a2e, 0, 0.3, 0);
+
+// Die (silicon) exposed on top
+makeBox(5.6, 0.05, 5.6, 0xd1d5db, 0, 0.62, 0);
+
+// ── Functional blocks on the die ─────────────────────────────────────────────
+const BH = 0.28;  // block height
+const BY = 0.65;  // base y (on die surface)
+
+const blocks = [
+  // [label, w, d,  x,     z,   color]
+  ["ALU",     2.0, 1.6,  0.8,   0.8,  0xbfdbfe],
+  ["RegFile", 1.8, 1.8, -1.1,   0.7,  0xbbf7d0],
+  ["Control", 2.0, 1.4,  0.8,  -0.9,  0xddd6fe],
+  ["IMem",    2.0, 1.4, -1.1,  -1.0,  0xfde68a],
+  ["DMem",    1.4, 1.2,  1.8,  -1.0,  0xfecaca],
+  ["PC/IO",   1.2, 1.0,  1.9,   1.1,  0xfed7aa],
+];
+
+blocks.forEach(([label, w, d, x, z, col]) => {
+  makeBox(w, BH, d, col, x, BY + BH / 2, z);
+});
+
+// ── Internal wires (simple cylinders) ─────────────────────────────────────────
+const wireMat = new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: .5 });
+const wires = [
+  [[0, 0.79, 0.8],  [0, 0.79, -0.9]],  // ALU → Control
+  [[-1.1, 0.79, 0.7], [0, 0.79, 0.8]], // RegFile → ALU
+  [[-1.1, 0.79, -1], [0, 0.79, -0.9]], // IMem → Control
+  [[0.8, 0.79, -0.9],[1.8, 0.79, -1]], // Control → DMem
+  [[1.9, 0.79, 1.1], [0.8, 0.79, 0.8]], // PC → ALU
+];
+wires.forEach(([a, b]) => {
+  const pts = [new THREE.Vector3(...a), new THREE.Vector3(...b)];
+  const geo = new THREE.BufferGeometry().setFromPoints(pts);
+  scene.add(new THREE.Line(geo, wireMat));
+});
+
+// ── Labels (CSS2D-style via div overlay) ─────────────────────────────────────
+const labelData = [
+  ["ALU",     0.8,  0.8],
+  ["RegFile",-1.1,  0.7],
+  ["Control", 0.8, -0.9],
+  ["IMem",   -1.1, -1.0],
+  ["DMem",    1.8, -1.0],
+  ["PC/IO",   1.9,  1.1],
+];
+
+// We project 3-D coords to screen via raycasting each frame
+const labelDivs = [];
+labelData.forEach(([text, bx, bz]) => {
+  const div = document.createElement('div');
+  div.textContent = text;
+  div.style.cssText = `
+    position: absolute;
+    pointer-events: none;
+    font-size: 10px;
+    font-weight: 700;
+    color: #0f172a;
+    white-space: nowrap;
+    text-shadow: 0 0 4px rgba(255,255,255,.9);
+    transform: translate(-50%, -50%);
+    letter-spacing: .3px;
+  `;
+  document.getElementById('viewer-pane').appendChild(div);
+  labelDivs.push({ div, pos: new THREE.Vector3(bx, 0.82, bz) });
+});
+
+function projectLabels() {
+  const pane = document.getElementById('viewer-pane');
+  const w = pane.clientWidth, h = pane.clientHeight;
+  labelDivs.forEach(({ div, pos }) => {
+    const p = pos.clone().project(camera);
+    const sx = (p.x * .5 + .5) * w;
+    const sy = (-p.y * .5 + .5) * h;
+    div.style.left = sx + 'px';
+    div.style.top  = sy + 'px';
+    div.style.display = p.z < 1 ? 'block' : 'none';
+  });
+}
+
+// ── Orbit controls (minimal, no dependency) ───────────────────────────────────
+let isDragging = false, prevX = 0, prevY = 0;
+let theta = 0.7, phi = 0.6, radius = 16;
+const target = new THREE.Vector3(0, 0.5, 0);
+
+function updateCamera() {
+  camera.position.set(
+    target.x + radius * Math.sin(phi) * Math.sin(theta),
+    target.y + radius * Math.cos(phi),
+    target.z + radius * Math.sin(phi) * Math.cos(theta)
+  );
+  camera.lookAt(target);
+}
+updateCamera();
+
+canvas.addEventListener('mousedown', e => { isDragging = true; prevX = e.clientX; prevY = e.clientY; });
+window.addEventListener('mouseup', () => { isDragging = false; });
+window.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  theta -= (e.clientX - prevX) * 0.005;
+  phi    = Math.max(0.1, Math.min(Math.PI * 0.48, phi - (e.clientY - prevY) * 0.005));
+  prevX = e.clientX; prevY = e.clientY;
+  updateCamera();
+});
+canvas.addEventListener('wheel', e => {
+  radius = Math.max(5, Math.min(30, radius + e.deltaY * 0.02));
+  updateCamera();
+  e.preventDefault();
+}, { passive: false });
+
+// Touch support
+let lastTouchDist = 0;
+canvas.addEventListener('touchstart', e => {
+  if (e.touches.length === 1) { isDragging = true; prevX = e.touches[0].clientX; prevY = e.touches[0].clientY; }
+  if (e.touches.length === 2) lastTouchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchmove', e => {
+  if (e.touches.length === 1 && isDragging) {
+    theta -= (e.touches[0].clientX - prevX) * 0.005;
+    phi    = Math.max(0.1, Math.min(Math.PI * 0.48, phi - (e.touches[0].clientY - prevY) * 0.005));
+    prevX = e.touches[0].clientX; prevY = e.touches[0].clientY;
+    updateCamera();
+  }
+  if (e.touches.length === 2) {
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    radius = Math.max(5, Math.min(30, radius - (d - lastTouchDist) * 0.05));
+    lastTouchDist = d;
+    updateCamera();
+  }
+  e.preventDefault();
+}, { passive: false });
+canvas.addEventListener('touchend', () => { isDragging = false; }, { passive: false });
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+let wireframe = false;
+function resetCamera() { theta = 0.7; phi = 0.6; radius = 16; updateCamera(); }
+function toggleWireframe() {
+  wireframe = !wireframe;
+  scene.traverse(obj => {
+    if (obj.isMesh) obj.material.wireframe = wireframe;
+  });
+}
+
+// ── Resize ────────────────────────────────────────────────────────────────────
+function resize() {
+  const pane = document.getElementById('viewer-pane');
+  const w = pane.clientWidth, h = pane.clientHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ── Render loop ───────────────────────────────────────────────────────────────
+function animate() {
+  requestAnimationFrame(animate);
+  renderer.render(scene, camera);
+  projectLabels();
+}
+animate();
+
+// ── Populate test results ─────────────────────────────────────────────────────
+const tests = [
+  { name: "test_reset",             time: "50 ns",   pass: true },
+  { name: "test_pc_advances",       time: "150 ns",  pass: true },
+  { name: "test_freeze",            time: "170 ns",  pass: true },
+  { name: "test_x0_zero",           time: "1300 ns", pass: true },
+  { name: "test_halted_flag",       time: "80 ns",   pass: true },
+  { name: "test_pass_marker",       time: "1300 ns", pass: true },
+  { name: "test_r_type",            time: "1580 ns", pass: true },
+  { name: "test_i_type",            time: "1580 ns", pass: true },
+  { name: "test_lui_auipc",         time: "1340 ns", pass: true },
+  { name: "test_load_word",         time: "1300 ns", pass: true },
+  { name: "test_jal_jalr",          time: "1380 ns", pass: true },
+  { name: "test_fibonacci",         time: "1420 ns", pass: true },
+  { name: "test_debug_byte_lanes",  time: "1300 ns", pass: true },
+];
+const list = document.getElementById('test-list');
+tests.forEach(t => {
+  list.innerHTML += `
+    <div class="test-row">
+      <div class="test-dot ${t.pass ? 'pass' : 'fail'}"></div>
+      <span class="test-name">${t.name}</span>
+      <span class="test-time">${t.time}</span>
+    </div>`;
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+# Simulation build artifacts
+test/sim_build/
+test/__pycache__/
+test/results.xml
+test/dump.vcd
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# OpenLane outputs
+runs/
+openlane/*/runs/
+
+# GDS / layout outputs
+results/
+*.gds
+*.lef
+*.def
+
+# Editor
+.vscode/
+*.swp

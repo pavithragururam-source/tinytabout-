@@ -1,0 +1,59 @@
+---
+project:
+  title:       "TinyRV32 - Compact RISC-V Core"
+  author:      "Tiny Tapeout User"
+  description: "Minimal single-cycle RV32I RISC-V processor with debug IO"
+  language:    "Verilog"
+  clock_hz:    10000000
+
+documentation:
+  pinout:
+    ui[0]: "dbg_reg_sel[0] — select register to observe"
+    ui[1]: "dbg_reg_sel[1]"
+    ui[2]: "dbg_reg_sel[2]"
+    ui[3]: "dbg_reg_sel[3]"
+    ui[4]: "dbg_reg_sel[4]"
+    ui[5]: "dbg_byte_sel[0] — select byte of register (0-3)"
+    ui[6]: "dbg_byte_sel[1]"
+    ui[7]: "run — 1=run, 0=hold PC"
+    uo[0]: "debug output bit 0"
+    uo[1]: "debug output bit 1"
+    uo[2]: "debug output bit 2"
+    uo[3]: "debug output bit 3"
+    uo[4]: "debug output bit 4"
+    uo[5]: "debug output bit 5"
+    uo[6]: "debug output bit 6"
+    uo[7]: "debug output bit 7"
+    uio[0]: "halted — core is in hold state"
+    uio[1]: "pc[1]"
+    uio[2]: "pc[2]"
+    uio[3]: "pc[3]"
+    uio[4]: "pc[4]"
+    uio[5]: "pc[5]"
+    uio[6]: "pc[6]"
+    uio[7]: "pc[7]"
+
+  how_it_works: |
+    A single-cycle RV32I RISC-V processor core with a 256-word instruction ROM
+    and 64-word data RAM. On reset the PC starts at 0 and executes a built-in
+    test program. The debug interface lets you freeze the CPU and read any of the
+    32 general-purpose registers one byte at a time via the output pins.
+
+  how_to_test: |
+    1. Assert rst_n low then release.
+    2. Set ui[7]=1 to run.
+    3. After a few cycles set ui[7]=0 to pause.
+    4. Drive ui[4:0] with a register number (e.g. 5'b00001 for x1).
+    5. Drive ui[6:5] with the byte lane (00=LSB, 11=MSB).
+    6. Read uo[7:0] for that byte of the register.
+
+source_files:
+  - rv32_alu.v
+  - rv32_regfile.v
+  - rv32_imem.v
+  - rv32_dmem.v
+  - rv32_decode.v
+  - rv32_core.v
+  - tt_um_riscv_top.v
+
+top_module: tt_um_riscv_top
